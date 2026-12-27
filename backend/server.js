@@ -26,7 +26,26 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-app.use(cors());
+// Allow configured FRONTEND_URL (comma-separated allowed) + local dev
+const allowedOrigins = (process.env.FRONTEND_URL || '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes('*')) {
+        return callback(null, true);
+      }
+      const cleanOrigin = origin.replace(/\/$/, '');
+      if (allowedOrigins.includes(cleanOrigin) || cleanOrigin.startsWith('http://localhost:')) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS blocked origin: ${origin}`));
+    },
+  })
+);
 app.use(express.json());
 
 // Auto-read git commit for mandatory /health response
@@ -40,6 +59,17 @@ if (commit === 'local') {
     commit = 'local';
   }
 }
+
+// 0. Root welcome route so opening the base Render URL returns helpful JSON
+app.get('/', (req, res) => {
+  res.json({
+    app: 'CloudWise API',
+    status: 'ok',
+    health: '/health',
+    config: '/api/config',
+    estimate: 'POST /api/estimate',
+  });
+});
 
 // 1. Mandatory evaluator health check (Page 2 of PDF)
 app.get('/health', (req, res) => {
