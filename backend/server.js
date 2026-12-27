@@ -1,5 +1,5 @@
 /**
- * CloudWise Express Server (All REST API routes in one simple file)
+ * CloudWise Express Server (works BOTH locally AND as a Vercel Serverless Function)
  */
 
 import { execSync } from 'child_process';
@@ -48,19 +48,25 @@ app.use(
 );
 app.use(express.json());
 
-// Auto-read git commit for mandatory /health response
-let commit = process.env.COMMIT_SHA || process.env.RENDER_GIT_COMMIT || 'local';
-if (commit === 'local') {
+// Auto-read git commit for mandatory /health response (first 7 chars)
+function resolveCommit() {
+  if (process.env.VERCEL_GIT_COMMIT_SHA) {
+    return process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7);
+  }
+  if (process.env.COMMIT_SHA) {
+    return process.env.COMMIT_SHA.slice(0, 7);
+  }
   try {
-    commit = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
       .toString()
-      .trim();
+      .trim()
+      .slice(0, 7);
   } catch {
-    commit = 'local';
+    return 'local';
   }
 }
 
-// 0. Root welcome route so opening the base Render URL returns helpful JSON
+// 0. Root welcome route
 app.get('/', (req, res) => {
   res.json({
     app: 'CloudWise API',
@@ -72,11 +78,25 @@ app.get('/', (req, res) => {
 });
 
 // 1. Mandatory evaluator health check (Page 2 of PDF)
-app.get('/health', (req, res) => {
+app.get('/health', async (req, res) => {
+  if (process.env.MONGODB_URI?.trim()) {
+    try {
+      await connectDB();
+    } catch {
+      // dbMode will reflect 'mongodb-error'
+    }
+  } else if (process.env.VERCEL) {
+    try {
+      await connectDB();
+    } catch {
+      // dbMode will reflect 'missing-mongodb-uri'
+    }
+  }
+
   res.json({
     roll_no: process.env.ROLL_NO || 'YOUR_ROLL_NO',
     problem: 2,
-    commit: commit.slice(0, 7),
+    commit: resolveCommit(),
     status: 'ok',
     dbMode: getDbMode(),
   });
@@ -161,6 +181,14 @@ app.delete('/api/scenarios/:id', async (req, res) => {
   }
 });
 
-connectDB().then(() => {
-  app.listen(PORT, () => console.log(`CloudWise API running at http://localhost:${PORT}`));
-});
+// Export Express app for Vercel Serverless Function
+export default app;
+
+// Only start HTTP listener when running locally (not inside Vercel serverless)
+if (!process.env.VERCEL) {
+  connectDB()
+    .catch((err) => console.error('DB init warning:', err.message))
+    .finally(() => {
+      app.listen(PORT, () => console.log(`CloudWise API running at http://localhost:${PORT}`));
+    });
+}
