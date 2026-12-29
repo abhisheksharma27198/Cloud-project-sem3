@@ -1,0 +1,12 @@
+[
+  {
+    "sender": "Demo User",
+    "message": "Hello, welcome to NextChat!",
+    "type": "text"
+  },
+  {
+    "sender": "Demo User",
+    "message": "This is a test message stored in MongoDB.",
+    "type": "text"
+  }
+]
